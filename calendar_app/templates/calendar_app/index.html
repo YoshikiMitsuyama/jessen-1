@@ -1,0 +1,129 @@
+{% extends 'calendar_app/base.html' %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto">
+    <div id='calendar' class="bg-white p-6 rounded-3xl shadow-2xl"></div>
+</div>
+
+<div id="modal" class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm hidden flex items-center justify-center z-50">
+    <div class="bg-white w-full max-w-md rounded-3xl p-8 shadow-2xl">
+        <h3 class="text-2xl font-bold mb-6 text-gray-800" id="modal-title">予定を追加</h3>
+        <input type="hidden" id="event_id">
+        <div class="space-y-4">
+            <input type="text" id="title" placeholder="タイトル" class="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none focus:ring-2 focus:ring-cyan-400">
+            <input type="text" id="location" placeholder="場所" class="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none focus:ring-2 focus:ring-cyan-400">
+            <div class="flex gap-2">
+                <input type="datetime-local" id="start" class="w-1/2 px-3 py-2 border rounded-xl">
+                <input type="datetime-local" id="end" class="w-1/2 px-3 py-2 border rounded-xl">
+            </div>
+            <div>
+                <label class="text-sm text-gray-500 mb-2 block">カラー選択</label>
+                <div class="flex gap-3" id="color-options">
+                    <button type="button" class="color-circle w-8 h-8 rounded-full border-2 border-white ring-2 ring-transparent" style="background-color: #0ABAB5" data-color="#0ABAB5"></button>
+                    <button type="button" class="color-circle w-8 h-8 rounded-full border-2 border-white ring-2 ring-transparent" style="background-color: #FF6B6B" data-color="#FF6B6B"></button>
+                    <button type="button" class="color-circle w-8 h-8 rounded-full border-2 border-white ring-2 ring-transparent" style="background-color: #4D96FF" data-color="#4D96FF"></button>
+                    <button type="button" class="color-circle w-8 h-8 rounded-full border-2 border-white ring-2 ring-transparent" style="background-color: #FFD93D" data-color="#FFD93D"></button>
+                </div>
+            </div>
+        </div>
+        <div class="mt-8 flex justify-between gap-3">
+            <button id="btn-delete" class="px-4 py-2 text-red-500 hover:bg-red-50 rounded-xl font-bold transition">削除</button>
+            <div class="flex gap-2">
+                <button type="button" onclick="closeModal()" class="px-4 py-2 text-gray-500">閉じる</button>
+                <button id="btn-save" class="px-8 py-2 bg-cyan-500 text-white font-bold rounded-xl shadow-lg hover:bg-cyan-600 transition">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const calendarEl = document.getElementById('calendar');
+    let selectedColor = '#0ABAB5'; // デフォルト：ティファニーブルー
+
+    const calendar = new FullCalendar.Calendar(calendarEl, {
+        initialView: 'dayGridMonth',
+        locale: 'ja',
+        headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek' },
+        events: '/api/get_events/', // データを取得するAPI
+
+        // 【追加】日付をクリックした時の処理（新規登録）
+        dateClick: function(info) {
+            resetModal();
+            document.getElementById('modal-title').innerText = "予定を追加";
+            document.getElementById('start').value = info.dateStr + "T09:00";
+            document.getElementById('end').value = info.dateStr + "T10:00";
+            document.getElementById('btn-delete').classList.add('hidden'); // 新規の時は削除ボタンを隠す
+            openModal();
+        },
+
+        // 【追加】予定をクリックした時の処理（編集・削除）
+        eventClick: function(info) {
+            const ev = info.event;
+            document.getElementById('modal-title').innerText = "予定を編集";
+            document.getElementById('event_id').value = ev.id;
+            document.getElementById('title').value = ev.title.replace('✅ ', '');
+            document.getElementById('location').value = ev.extendedProps.location || '';
+            document.getElementById('start').value = ev.start.toISOString().slice(0, 16);
+            document.getElementById('end').value = ev.end ? ev.end.toISOString().slice(0, 16) : '';
+            selectedColor = ev.backgroundColor;
+            document.getElementById('btn-delete').classList.remove('hidden');
+            openModal();
+        }
+    });
+    calendar.render();
+
+    // カラー選択のクリックイベント
+    document.querySelectorAll('.color-circle').forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectedColor = btn.dataset.color;
+            document.querySelectorAll('.color-circle').forEach(b => b.classList.remove('ring-cyan-400'));
+            btn.classList.add('ring-cyan-400');
+        });
+    });
+
+    // 【追加】保存ボタンの処理 (DjangoのAPIへ送信)
+    document.getElementById('btn-save').addEventListener('click', async () => {
+        const data = {
+            id: document.getElementById('event_id').value,
+            title: document.getElementById('title').value,
+            location: document.getElementById('location').value,
+            start: document.getElementById('start').value,
+            end: document.getElementById('end').value,
+            color: selectedColor
+        };
+
+        if (!data.title) { alert("タイトルを入力してください"); return; }
+
+        await fetch('/api/update_event/', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(data)
+        });
+        location.reload(); // 保存後に画面を更新してカレンダーに反映
+    });
+
+    // 【追加】削除ボタンの処理
+    document.getElementById('btn-delete').addEventListener('click', async () => {
+        const id = document.getElementById('event_id').value;
+        if (confirm('この予定を削除しますか？')) {
+            await fetch('/api/delete_event/', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({id: id})
+            });
+            location.reload();
+        }
+    });
+
+    function openModal() { document.getElementById('modal').classList.remove('hidden'); }
+    function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+    function resetModal() {
+        document.getElementById('event_id').value = '';
+        document.getElementById('title').value = '';
+        document.getElementById('location').value = '';
+    }
+    window.closeModal = closeModal;
+});
+</script>
+{% endblock %}
